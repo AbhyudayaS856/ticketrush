@@ -1,0 +1,41 @@
+package com.Abhyudaya.ticketrush.entity;
+import jakarta.persistence.*;
+
+@Entity
+@Table(
+        name = "seats",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"event_id", "seat_label"})
+)
+public class Seat {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    // Many seats belong to one event
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "event_id")
+    private Event event;
+
+    // e.g. "A1", "B12"
+    @Column(name = "seat_label", nullable = false)
+    private String label;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private SeatStatus status;
+
+    protected Seat() {
+    }
+
+    public Seat(Event event, String label) {
+        this.event = event;
+        this.label = label;
+        this.status = SeatStatus.AVAILABLE;
+    }
+
+    public Long getId() { return id; }
+    public Event getEvent() { return event; }
+    public String getLabel() { return label; }
+    public SeatStatus getStatus() { return status; }
+}
