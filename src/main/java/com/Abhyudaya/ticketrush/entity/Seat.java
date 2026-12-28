@@ -25,6 +25,11 @@ public class Seat {
     @Column(nullable = false)
     private SeatStatus status;
 
+    // Which booking this seat belongs to (empty while the seat is available)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "booking_id")
+    private Booking booking;
+
     protected Seat() {
     }
 
@@ -38,4 +43,14 @@ public class Seat {
     public Event getEvent() { return event; }
     public String getLabel() { return label; }
     public SeatStatus getStatus() { return status; }
+    public Booking getBooking() { return booking; }
+
+    public boolean isAvailable() {
+        return status == SeatStatus.AVAILABLE;
+    }
+
+    public void markBooked(Booking booking) {
+        this.status = SeatStatus.BOOKED;
+        this.booking = booking;
+    }
 }
