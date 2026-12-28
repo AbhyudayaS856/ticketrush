@@ -1,6 +1,7 @@
 package com.Abhyudaya.ticketrush.service;
 import com.Abhyudaya.ticketrush.dto.CreateEventRequest;
 import com.Abhyudaya.ticketrush.dto.EventResponse;
+import com.Abhyudaya.ticketrush.dto.SeatResponse;
 import com.Abhyudaya.ticketrush.entity.Event;
 import com.Abhyudaya.ticketrush.entity.Seat;
 import com.Abhyudaya.ticketrush.entity.SeatStatus;
@@ -67,6 +68,16 @@ public class EventService {
     }
 
     // Converts the database entity into the API response shape
+    @Transactional(readOnly = true)
+    public List<SeatResponse> getSeats(Long eventId) {
+        if (!eventRepository.existsById(eventId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Event " + eventId + " not found");
+        }
+        return seatRepository.findByEventIdOrderByIdAsc(eventId).stream()
+                .map(seat -> new SeatResponse(seat.getId(), seat.getLabel(), seat.getStatus()))
+                .toList();
+    }
     private EventResponse toResponse(Event event) {
         long available = seatRepository.countByEventIdAndStatus(event.getId(), SeatStatus.AVAILABLE);
         return new EventResponse(

@@ -1,6 +1,7 @@
 package com.Abhyudaya.ticketrush.controller;
 import com.Abhyudaya.ticketrush.dto.CreateEventRequest;
 import com.Abhyudaya.ticketrush.dto.EventResponse;
+import com.Abhyudaya.ticketrush.dto.SeatResponse;
 import com.Abhyudaya.ticketrush.service.EventService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -35,5 +36,11 @@ public class EventController {
     @GetMapping("/{id}")
     public EventResponse getEvent(@PathVariable Long id) {
         return eventService.getEvent(id);
+    }
+
+    // Seat map: all seats of an event with their status
+    @GetMapping("/{id}/seats")
+    public List<SeatResponse> getSeats(@PathVariable Long id) {
+        return eventService.getSeats(id);
     }
 }
