@@ -53,4 +53,9 @@ public class Seat {
         this.status = SeatStatus.BOOKED;
         this.booking = booking;
     }
+
+    public void release() {
+        this.status = SeatStatus.AVAILABLE;
+        this.booking = null;
+    }
 }

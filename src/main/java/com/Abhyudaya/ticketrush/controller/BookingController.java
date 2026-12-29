@@ -8,6 +8,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/bookings")
 public class BookingController {
@@ -22,7 +24,22 @@ public class BookingController {
     @ResponseStatus(HttpStatus.CREATED)
     public BookingResponse book(@AuthenticationPrincipal Jwt jwt,
                                 @Valid @RequestBody CreateBookingRequest request) {
-        Long userId = Long.valueOf(jwt.getSubject());
-        return bookingService.book(userId, request);
+        return bookingService.book(userId(jwt), request);
+    }
+
+    // The logged-in user's bookings
+    @GetMapping("/my")
+    public List<BookingResponse> myBookings(@AuthenticationPrincipal Jwt jwt) {
+        return bookingService.getMyBookings(userId(jwt));
+    }
+
+    // Cancel a booking (frees its seats)
+    @PostMapping("/{id}/cancel")
+    public BookingResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        return bookingService.cancel(userId(jwt), id);
+    }
+
+    private Long userId(Jwt jwt) {
+        return Long.valueOf(jwt.getSubject());
     }
 }

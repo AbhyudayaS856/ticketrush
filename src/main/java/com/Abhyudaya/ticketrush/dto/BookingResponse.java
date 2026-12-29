@@ -1,4 +1,6 @@
 package com.Abhyudaya.ticketrush.dto;
+import com.Abhyudaya.ticketrush.entity.BookingStatus;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -7,6 +9,7 @@ public record BookingResponse(
         Long eventId,
         String eventName,
         List<String> seats,
+        BookingStatus status,
         Instant createdAt
 ) {
 }
