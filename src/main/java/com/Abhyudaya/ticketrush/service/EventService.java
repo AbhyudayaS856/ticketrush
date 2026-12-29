@@ -14,7 +14,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
-
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 @Service
 public class EventService {
 
@@ -27,6 +28,7 @@ public class EventService {
         this.seatRepository = seatRepository;
     }
 
+    @CacheEvict(value = "events", allEntries = true)
     @Transactional
     public EventResponse createEvent(CreateEventRequest request) {
         Event event = new Event(
@@ -52,6 +54,7 @@ public class EventService {
         return toResponse(event);
     }
 
+    @Cacheable(value = "event", key = "#id")
     @Transactional(readOnly = true)
     public EventResponse getEvent(Long id) {
         Event event = eventRepository.findById(id)
@@ -60,6 +63,7 @@ public class EventService {
         return toResponse(event);
     }
 
+    @Cacheable("events")
     @Transactional(readOnly = true)
     public List<EventResponse> listEvents() {
         return eventRepository.findAll().stream()
@@ -68,6 +72,7 @@ public class EventService {
     }
 
     // Converts the database entity into the API response shape
+    @Cacheable(value = "seatMap", key = "#eventId")
     @Transactional(readOnly = true)
     public List<SeatResponse> getSeats(Long eventId) {
         if (!eventRepository.existsById(eventId)) {
