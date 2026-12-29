@@ -10,11 +10,14 @@ import com.Abhyudaya.ticketrush.repository.BookingRepository;
 import com.Abhyudaya.ticketrush.repository.EventRepository;
 import com.Abhyudaya.ticketrush.repository.SeatRepository;
 import com.Abhyudaya.ticketrush.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,17 +30,21 @@ public class BookingService {
     private final SeatRepository seatRepository;
     private final EventRepository eventRepository;
     private final UserRepository userRepository;
+    private final Duration holdDuration;
 
     public BookingService(BookingRepository bookingRepository,
                           SeatRepository seatRepository,
                           EventRepository eventRepository,
-                          UserRepository userRepository) {
+                          UserRepository userRepository,
+                          @Value("${app.booking.hold-minutes}") long holdMinutes) {
         this.bookingRepository = bookingRepository;
         this.seatRepository = seatRepository;
         this.eventRepository = eventRepository;
         this.userRepository = userRepository;
+        this.holdDuration = Duration.ofMinutes(holdMinutes);
     }
 
+    // Step 1: HOLD the seats for a few minutes
     @Transactional
     public BookingResponse book(Long userId, CreateBookingRequest request) {
         User user = userRepository.findById(userId)
@@ -47,7 +54,6 @@ public class BookingService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Event " + request.eventId() + " not found"));
 
-        // Remove duplicates, e.g. [5, 5, 6] -> [5, 6]
         Set<Long> seatIds = new LinkedHashSet<>(request.seatIds());
 
         // Loads the seats and LOCKS their rows until this transaction ends
@@ -61,21 +67,44 @@ public class BookingService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Seat " + seat.getLabel() + " does not belong to this event");
             }
-            // Safe: the seat rows are locked, so no other booking can
-            // change them between this check and our save.
+            // Safe: rows are locked. HELD and BOOKED seats both count as taken.
             if (!seat.isAvailable()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Seat " + seat.getLabel() + " is already booked");
+                        "Seat " + seat.getLabel() + " is not available");
             }
         }
 
-        Booking booking = bookingRepository.save(new Booking(user, event));
+        Booking booking = bookingRepository.save(
+                new Booking(user, event, Instant.now().plus(holdDuration)));
         for (Seat seat : seats) {
-            seat.markBooked(booking);
+            seat.markHeld(booking);
         }
         seatRepository.saveAll(seats);
         booking.setSeatLabels(seats.stream().map(Seat::getLabel).toList());
 
+        return toResponse(booking);
+    }
+
+    // Step 2: CONFIRM within the hold time (becomes "payment" in Phase 6)
+    @Transactional
+    public BookingResponse confirm(Long userId, Long bookingId) {
+        Booking booking = lockOwnBooking(userId, bookingId);
+
+        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Booking cannot be confirmed because it is " + booking.getStatus());
+        }
+        if (booking.isHoldExpired(Instant.now())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Your hold has expired. Please book the seats again.");
+        }
+
+        for (Seat seat : lockSeatsOf(booking)) {
+            if (belongsTo(seat, booking)) {
+                seat.markBooked();
+            }
+        }
+        booking.confirm();
         return toResponse(booking);
     }
 
@@ -88,32 +117,70 @@ public class BookingService {
 
     @Transactional
     public BookingResponse cancel(Long userId, Long bookingId) {
-        // Lock the booking so two cancel requests can't run at the same time
-        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        Booking booking = lockOwnBooking(userId, bookingId);
 
-        // Someone else's booking: answer "not found", so we don't reveal that it exists
-        if (!booking.getUser().getId().equals(userId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found");
-        }
-        if (booking.getStatus() == BookingStatus.CANCELLED) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Booking is already cancelled");
+        if (booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getStatus() == BookingStatus.EXPIRED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Booking is already " + booking.getStatus());
         }
         if (booking.getEvent().getStartTime().isBefore(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Cannot cancel after the event has started");
         }
 
-        // Lock the seats too, then free only those still belonging to this booking
+        releaseSeats(booking);
+        booking.cancel();
+        return toResponse(booking);
+    }
+
+    // Called by the background job: frees seats whose hold has run out
+    @Transactional
+    public int releaseExpiredHolds() {
+        Instant now = Instant.now();
+        List<Booking> expired = bookingRepository
+                .findByStatusAndExpiresAtBefore(BookingStatus.PENDING_PAYMENT, now);
+
+        int released = 0;
+        for (Booking candidate : expired) {
+            // Lock and re-check: the user might have confirmed in the meantime
+            Booking booking = bookingRepository.findByIdForUpdate(candidate.getId()).orElse(null);
+            if (booking != null && booking.isHoldExpired(now)) {
+                releaseSeats(booking);
+                booking.expire();
+                released++;
+            }
+        }
+        return released;
+    }
+
+    // ----- helpers -----
+
+    private Booking lockOwnBooking(Long userId, Long bookingId) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        // Someone else's booking: answer "not found", so we don't reveal that it exists
+        if (!booking.getUser().getId().equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found");
+        }
+        return booking;
+    }
+
+    private List<Seat> lockSeatsOf(Booking booking) {
         List<Long> seatIds = booking.getSeats().stream().map(Seat::getId).toList();
-        for (Seat seat : seatRepository.findAllByIdForUpdate(seatIds)) {
-            if (seat.getBooking() != null && seat.getBooking().getId().equals(booking.getId())) {
+        return seatRepository.findAllByIdForUpdate(seatIds);
+    }
+
+    private boolean belongsTo(Seat seat, Booking booking) {
+        return seat.getBooking() != null && seat.getBooking().getId().equals(booking.getId());
+    }
+
+    private void releaseSeats(Booking booking) {
+        for (Seat seat : lockSeatsOf(booking)) {
+            if (belongsTo(seat, booking)) {
                 seat.release();
             }
         }
-        booking.cancel();
-
-        return toResponse(booking);
     }
 
     private BookingResponse toResponse(Booking booking) {
@@ -123,6 +190,7 @@ public class BookingService {
                 booking.getEvent().getName(),
                 booking.getSeatLabelList(),
                 booking.getStatus(),
+                booking.getExpiresAt(),
                 booking.getCreatedAt()
         );
     }

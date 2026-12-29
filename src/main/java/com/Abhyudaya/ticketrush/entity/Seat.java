@@ -49,9 +49,15 @@ public class Seat {
         return status == SeatStatus.AVAILABLE;
     }
 
-    public void markBooked(Booking booking) {
-        this.status = SeatStatus.BOOKED;
+    // Step 1: seat is reserved for a booking that hasn't been paid yet
+    public void markHeld(Booking booking) {
+        this.status = SeatStatus.HELD;
         this.booking = booking;
+    }
+
+    // Step 2: the booking was paid, so the seat is sold
+    public void markBooked() {
+        this.status = SeatStatus.BOOKED;
     }
 
     public void release() {

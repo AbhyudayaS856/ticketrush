@@ -39,6 +39,12 @@ public class BookingController {
         return bookingService.cancel(userId(jwt), id);
     }
 
+    // Confirm a held booking (in Phase 6 this becomes the payment step)
+    @PostMapping("/{id}/confirm")
+    public BookingResponse confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        return bookingService.confirm(userId(jwt), id);
+    }
+
     private Long userId(Jwt jwt) {
         return Long.valueOf(jwt.getSubject());
     }

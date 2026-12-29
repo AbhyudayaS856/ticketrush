@@ -10,6 +10,7 @@ public record BookingResponse(
         String eventName,
         List<String> seats,
         BookingStatus status,
+        Instant expiresAt,   // "pay before this time" (empty once confirmed)
         Instant createdAt
 ) {
 }

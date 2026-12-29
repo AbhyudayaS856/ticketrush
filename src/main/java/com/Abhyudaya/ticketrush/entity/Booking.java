@@ -35,6 +35,9 @@ public class Booking {
     @Column(length = 500)
     private String seatLabels;
 
+    // When the hold runs out (only used while PENDING_PAYMENT)
+    private Instant expiresAt;
+
     // The seats in this booking (each Seat points back to its booking)
     @OneToMany(mappedBy = "booking")
     private List<Seat> seats = new ArrayList<>();
@@ -42,11 +45,12 @@ public class Booking {
     protected Booking() {
     }
 
-    public Booking(User user, Event event) {
+    public Booking(User user, Event event, Instant expiresAt) {
         this.user = user;
         this.event = event;
         this.createdAt = Instant.now();
-        this.status = BookingStatus.CONFIRMED;
+        this.status = BookingStatus.PENDING_PAYMENT;
+        this.expiresAt = expiresAt;
     }
 
     public Long getId() { return id; }
@@ -66,5 +70,22 @@ public class Booking {
 
     public void cancel() {
         this.status = BookingStatus.CANCELLED;
+    }
+
+    public Instant getExpiresAt() { return expiresAt; }
+
+    public void confirm() {
+        this.status = BookingStatus.CONFIRMED;
+        this.expiresAt = null;
+    }
+
+    public void expire() {
+        this.status = BookingStatus.EXPIRED;
+    }
+
+    public boolean isHoldExpired(Instant now) {
+        return status == BookingStatus.PENDING_PAYMENT
+                && expiresAt != null
+                && expiresAt.isBefore(now);
     }
 }
