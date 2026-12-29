@@ -1,3 +1,4 @@
+package com.Abhyudaya.ticketrush;
 import com.Abhyudaya.ticketrush.dto.BookingResponse;
 import com.Abhyudaya.ticketrush.dto.CreateBookingRequest;
 import com.Abhyudaya.ticketrush.entity.BookingStatus;

@@ -31,16 +31,19 @@ public class BookingService {
     private final EventRepository eventRepository;
     private final UserRepository userRepository;
     private final Duration holdDuration;
+    private final TicketService ticketService;
 
     public BookingService(BookingRepository bookingRepository,
                           SeatRepository seatRepository,
                           EventRepository eventRepository,
                           UserRepository userRepository,
+                          TicketService ticketService,
                           @Value("${app.booking.hold-minutes}") long holdMinutes) {
         this.bookingRepository = bookingRepository;
         this.seatRepository = seatRepository;
         this.eventRepository = eventRepository;
         this.userRepository = userRepository;
+        this.ticketService = ticketService;
         this.holdDuration = Duration.ofMinutes(holdMinutes);
     }
 
@@ -85,26 +88,37 @@ public class BookingService {
         return toResponse(booking);
     }
 
-    // Step 2: CONFIRM within the hold time (becomes "payment" in Phase 6)
+    // Step 2: PAY within the hold time. Safe to retry with the same Idempotency-Key.
     @Transactional
-    public BookingResponse confirm(Long userId, Long bookingId) {
+    public BookingResponse pay(Long userId, Long bookingId, String idempotencyKey) {
         Booking booking = lockOwnBooking(userId, bookingId);
 
+        // Retry of a payment that already went through: return the same result
+        if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            if (idempotencyKey.equals(booking.getPaymentReference())) {
+                return toResponse(booking);
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking is already paid");
+        }
         if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Booking cannot be confirmed because it is " + booking.getStatus());
+                    "Booking cannot be paid because it is " + booking.getStatus());
         }
         if (booking.isHoldExpired(Instant.now())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Your hold has expired. Please book the seats again.");
         }
 
+        // A real app would call the payment gateway here (e.g. Razorpay),
+        // passing the same idempotency key so the gateway never charges twice.
+
         for (Seat seat : lockSeatsOf(booking)) {
             if (belongsTo(seat, booking)) {
                 seat.markBooked();
             }
         }
-        booking.confirm();
+        booking.confirm(idempotencyKey);
+        ticketService.issueTickets(booking);
         return toResponse(booking);
     }
 
@@ -129,6 +143,9 @@ public class BookingService {
                     "Cannot cancel after the event has started");
         }
 
+        if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            ticketService.cancelTicketsFor(booking);
+        }
         releaseSeats(booking);
         booking.cancel();
         return toResponse(booking);

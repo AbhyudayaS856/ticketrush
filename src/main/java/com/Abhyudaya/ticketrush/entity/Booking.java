@@ -38,6 +38,10 @@ public class Booking {
     // When the hold runs out (only used while PENDING_PAYMENT)
     private Instant expiresAt;
 
+    // The Idempotency-Key used to pay. Unique, so one key can never pay twice.
+    @Column(unique = true, length = 100)
+    private String paymentReference;
+
     // The seats in this booking (each Seat points back to its booking)
     @OneToMany(mappedBy = "booking")
     private List<Seat> seats = new ArrayList<>();
@@ -74,10 +78,13 @@ public class Booking {
 
     public Instant getExpiresAt() { return expiresAt; }
 
-    public void confirm() {
+    public void confirm(String paymentReference) {
         this.status = BookingStatus.CONFIRMED;
         this.expiresAt = null;
+        this.paymentReference = paymentReference;
     }
+
+    public String getPaymentReference() { return paymentReference; }
 
     public void expire() {
         this.status = BookingStatus.EXPIRED;

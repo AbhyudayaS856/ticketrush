@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -39,10 +40,16 @@ public class BookingController {
         return bookingService.cancel(userId(jwt), id);
     }
 
-    // Confirm a held booking (in Phase 6 this becomes the payment step)
-    @PostMapping("/{id}/confirm")
-    public BookingResponse confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
-        return bookingService.confirm(userId(jwt), id);
+    // Pay for a held booking. The client sends a unique Idempotency-Key per payment attempt.
+    @PostMapping("/{id}/pay")
+    public BookingResponse pay(@AuthenticationPrincipal Jwt jwt,
+                               @PathVariable Long id,
+                               @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        if (idempotencyKey.isBlank() || idempotencyKey.length() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Idempotency-Key must be 1 to 100 characters");
+        }
+        return bookingService.pay(userId(jwt), id, idempotencyKey);
     }
 
     private Long userId(Jwt jwt) {
